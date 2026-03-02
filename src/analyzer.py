@@ -47,9 +47,12 @@ class NewsAnalyzer:
     def __init__(self, config: GeminiConfig):
         self.config = config
 
-    async def analyze(self, item: NewsItem, user_topics: list[str]) -> AnalysisResult:
-        if not self.config.api_key:
-            logger.warning("GEMINI_API_KEY not set, returning empty analysis")
+    async def analyze(
+        self, item: NewsItem, user_topics: list[str], *, user_api_key: str | None = None
+    ) -> AnalysisResult:
+        api_key = user_api_key or self.config.api_key
+        if not api_key:
+            logger.warning("No Gemini API key available, returning empty analysis")
             return AnalysisResult(summary=item.summary[:200])
 
         prompt = ANALYSIS_PROMPT.format(
@@ -60,14 +63,14 @@ class NewsAnalyzer:
         )
 
         try:
-            return await self._call_gemini(prompt)
+            return await self._call_gemini(prompt, api_key)
         except Exception as e:
             logger.error("Gemini analysis failed: %s", e)
             return AnalysisResult(summary=item.summary[:200])
 
-    async def _call_gemini(self, prompt: str) -> AnalysisResult:
+    async def _call_gemini(self, prompt: str, api_key: str) -> AnalysisResult:
         url = GEMINI_API_URL.format(model=self.config.model)
-        params = {"key": self.config.api_key}
+        params = {"key": api_key}
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {

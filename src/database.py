@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS seen_articles (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS user_api_keys (
+    chat_id INTEGER NOT NULL,
+    service TEXT NOT NULL,
+    api_key TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (chat_id, service),
+    FOREIGN KEY (chat_id) REFERENCES users(chat_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sources_chat ON sources(chat_id);
 CREATE INDEX IF NOT EXISTS idx_seen_hash ON seen_articles(article_hash);
 """
@@ -136,6 +145,40 @@ class Database:
         )
         rows = await cursor.fetchall()
         return [{"value": row["value"], "chat_id": row["chat_id"]} for row in rows]
+
+    # ── User API Keys ──
+
+    async def set_api_key(self, chat_id: int, service: str, api_key: str) -> None:
+        await self._db.execute(
+            "INSERT INTO user_api_keys (chat_id, service, api_key) VALUES (?, ?, ?) "
+            "ON CONFLICT(chat_id, service) DO UPDATE SET api_key = excluded.api_key",
+            (chat_id, service, api_key),
+        )
+        await self._db.commit()
+
+    async def get_api_key(self, chat_id: int, service: str) -> str | None:
+        cursor = await self._db.execute(
+            "SELECT api_key FROM user_api_keys WHERE chat_id = ? AND service = ?",
+            (chat_id, service),
+        )
+        row = await cursor.fetchone()
+        return row["api_key"] if row else None
+
+    async def get_all_api_keys(self, chat_id: int) -> dict[str, str]:
+        cursor = await self._db.execute(
+            "SELECT service, api_key FROM user_api_keys WHERE chat_id = ?",
+            (chat_id,),
+        )
+        rows = await cursor.fetchall()
+        return {row["service"]: row["api_key"] for row in rows}
+
+    async def delete_api_key(self, chat_id: int, service: str) -> bool:
+        cursor = await self._db.execute(
+            "DELETE FROM user_api_keys WHERE chat_id = ? AND service = ?",
+            (chat_id, service),
+        )
+        await self._db.commit()
+        return cursor.rowcount > 0
 
     # ── Deduplication ──
 

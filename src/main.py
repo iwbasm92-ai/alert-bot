@@ -10,9 +10,12 @@ from src.bot.handlers import (
     add_keyword_handler,
     add_rss_handler,
     add_x_handler,
+    delete_api_handler,
     help_handler,
     list_handler,
+    my_keys_handler,
     remove_handler,
+    set_api_handler,
     start_handler,
     status_handler,
     topics_handler,
@@ -53,6 +56,9 @@ def main() -> None:
     app.add_handler(CommandHandler("help", help_handler))
     app.add_handler(CommandHandler("status", status_handler))
     app.add_handler(CommandHandler("topics", topics_handler))
+    app.add_handler(CommandHandler("set_api", set_api_handler))
+    app.add_handler(CommandHandler("my_keys", my_keys_handler))
+    app.add_handler(CommandHandler("delete_api", delete_api_handler))
     app.add_handler(CommandHandler("add_x", add_x_handler))
     app.add_handler(CommandHandler("add_rss", add_rss_handler))
     app.add_handler(CommandHandler("add_keyword", add_keyword_handler))

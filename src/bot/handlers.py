@@ -10,6 +10,8 @@ from src.database import Database
 
 logger = logging.getLogger(__name__)
 
+VALID_SERVICES = {"gemini": "Gemini AI"}
+
 HELP_TEXT = r"""
 *뉴스 알림 봇* 🤖
 
@@ -26,6 +28,15 @@ Gemini AI로 영향을 분석하여 알려드립니다\.
 ⚙️ *설정*
 /topics `토픽1 토픽2 \.\.\.` \- 관심 분야 설정
   예: `/topics 기술 경제 AI 암호화폐`
+
+🔑 *API 키 관리*
+/set\_api `서비스명 API키` \- API 키 등록
+  예: `/set_api gemini YOUR_API_KEY`
+/my\_keys \- 등록된 API 키 확인
+/delete\_api `서비스명` \- API 키 삭제
+  예: `/delete_api gemini`
+
+지원 서비스: `gemini`
 
 📡 *소스 관리*
 /add\_x `@계정명` \- X 계정 추가
@@ -83,12 +94,17 @@ async def status_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     topics_str = escape_md(", ".join(user["topics"])) if user["topics"] else "설정 안됨"
 
+    # Check API key status
+    api_keys = await db.get_all_api_keys(chat_id)
+    gemini_status = "✅ 등록됨" if "gemini" in api_keys else "❌ 미등록"
+
     text = (
         f"📊 *봇 상태*\n\n"
         f"관심 분야: {topics_str}\n"
         f"🐦 X 계정: {x_count}개\n"
         f"📮 RSS 피드: {rss_count}개\n"
         f"🔑 뉴스 키워드: {kw_count}개\n"
+        f"🤖 Gemini API: {gemini_status}\n"
         f"상태: {'✅ 활성' if user['active'] else '⏸️ 비활성'}"
     )
     await update.message.reply_text(text, parse_mode="MarkdownV2")
@@ -121,6 +137,104 @@ async def topics_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await update.message.reply_text(
         f"✅ 관심 분야가 설정되었습니다: {topics_str}", parse_mode="MarkdownV2"
     )
+
+
+def _mask_key(key: str) -> str:
+    """Show only first 4 and last 4 characters of an API key."""
+    if len(key) <= 10:
+        return key[:2] + "****" + key[-2:]
+    return key[:4] + "****" + key[-4:]
+
+
+async def set_api_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    db = get_db(context)
+    chat_id = update.effective_chat.id
+
+    if not context.args or len(context.args) < 2:
+        services = ", ".join(f"`{s}`" for s in VALID_SERVICES)
+        await update.message.reply_text(
+            f"사용법: `/set_api 서비스명 API키`\n\n"
+            f"지원 서비스: {services}\n"
+            f"예: `/set_api gemini YOUR_API_KEY`",
+            parse_mode="MarkdownV2",
+        )
+        return
+
+    service = context.args[0].lower()
+    api_key = context.args[1]
+
+    if service not in VALID_SERVICES:
+        services = ", ".join(f"`{s}`" for s in VALID_SERVICES)
+        await update.message.reply_text(
+            f"지원하지 않는 서비스입니다\\.\n지원 서비스: {services}",
+            parse_mode="MarkdownV2",
+        )
+        return
+
+    await db.ensure_user(chat_id)
+    await db.set_api_key(chat_id, service, api_key)
+
+    # Delete the user's message containing the API key for security
+    try:
+        await update.message.delete()
+    except Exception:
+        pass
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=f"✅ {escape_md(VALID_SERVICES[service])} API 키가 등록되었습니다\\.\n"
+             f"키: `{escape_md(_mask_key(api_key))}`\n\n"
+             f"보안을 위해 원본 메시지를 삭제했습니다\\.",
+        parse_mode="MarkdownV2",
+    )
+    logger.info("User %d set API key for %s", chat_id, service)
+
+
+async def my_keys_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    db = get_db(context)
+    chat_id = update.effective_chat.id
+    keys = await db.get_all_api_keys(chat_id)
+
+    if not keys:
+        await update.message.reply_text(
+            "등록된 API 키가 없습니다\\.\n`/set_api gemini YOUR_KEY` 로 등록하세요\\.",
+            parse_mode="MarkdownV2",
+        )
+        return
+
+    lines = ["🔑 *등록된 API 키*", ""]
+    for service, key in keys.items():
+        label = VALID_SERVICES.get(service, service)
+        lines.append(f"• {escape_md(label)}: `{escape_md(_mask_key(key))}`")
+
+    await update.message.reply_text("\n".join(lines), parse_mode="MarkdownV2")
+
+
+async def delete_api_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    db = get_db(context)
+    chat_id = update.effective_chat.id
+
+    if not context.args:
+        await update.message.reply_text(
+            "사용법: `/delete_api 서비스명`\n예: `/delete_api gemini`",
+            parse_mode="MarkdownV2",
+        )
+        return
+
+    service = context.args[0].lower()
+    deleted = await db.delete_api_key(chat_id, service)
+
+    if deleted:
+        label = VALID_SERVICES.get(service, service)
+        await update.message.reply_text(
+            f"✅ {escape_md(label)} API 키가 삭제되었습니다\\.",
+            parse_mode="MarkdownV2",
+        )
+    else:
+        await update.message.reply_text(
+            "해당 서비스의 API 키를 찾을 수 없습니다\\.",
+            parse_mode="MarkdownV2",
+        )
 
 
 async def add_x_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

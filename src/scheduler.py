@@ -31,6 +31,8 @@ async def _process_and_send(
     threshold: str,
     context: ContextTypes.DEFAULT_TYPE,
     max_per_batch: int,
+    *,
+    user_api_key: str | None = None,
 ) -> int:
     """Deduplicate, analyze, filter, and send news items. Returns count sent."""
     sent = 0
@@ -42,8 +44,8 @@ async def _process_and_send(
         if await db.is_seen(article_hash):
             continue
 
-        # Analyze
-        analysis = await analyzer.analyze(item, user_topics)
+        # Analyze with user's own API key if available
+        analysis = await analyzer.analyze(item, user_topics, user_api_key=user_api_key)
 
         # Filter by relevance
         if not _passes_threshold(analysis.relevance, threshold):
@@ -88,6 +90,8 @@ async def fetch_x_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         if not user:
             continue
 
+        gemini_key = await db.get_api_key(chat_id, "gemini")
+
         fetcher = XFetcher(config.rsshub, usernames)
         try:
             items = await fetcher.fetch()
@@ -99,6 +103,7 @@ async def fetch_x_job(context: ContextTypes.DEFAULT_TYPE) -> None:
             items, db, analyzer, chat_id, user["topics"],
             config.defaults.relevance_threshold, context,
             config.defaults.max_news_per_batch,
+            user_api_key=gemini_key,
         )
         if sent:
             logger.info("Sent %d X items to user %d", sent, chat_id)
@@ -124,6 +129,8 @@ async def fetch_news_api_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         if not user:
             continue
 
+        gemini_key = await db.get_api_key(chat_id, "gemini")
+
         fetcher = NewsApiFetcher(config.news_api, keywords, user.get("language", "ko"))
         try:
             items = await fetcher.fetch()
@@ -135,6 +142,7 @@ async def fetch_news_api_job(context: ContextTypes.DEFAULT_TYPE) -> None:
             items, db, analyzer, chat_id, user["topics"],
             config.defaults.relevance_threshold, context,
             config.defaults.max_news_per_batch,
+            user_api_key=gemini_key,
         )
         if sent:
             logger.info("Sent %d news API items to user %d", sent, chat_id)
@@ -160,6 +168,8 @@ async def fetch_rss_job(context: ContextTypes.DEFAULT_TYPE) -> None:
         if not user:
             continue
 
+        gemini_key = await db.get_api_key(chat_id, "gemini")
+
         fetcher = RssFetcher(feed_urls)
         try:
             items = await fetcher.fetch()
@@ -171,6 +181,7 @@ async def fetch_rss_job(context: ContextTypes.DEFAULT_TYPE) -> None:
             items, db, analyzer, chat_id, user["topics"],
             config.defaults.relevance_threshold, context,
             config.defaults.max_news_per_batch,
+            user_api_key=gemini_key,
         )
         if sent:
             logger.info("Sent %d RSS items to user %d", sent, chat_id)
